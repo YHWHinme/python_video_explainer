@@ -6,12 +6,11 @@ readme = "README.md"
 authors = [{ name = "YHWHinme", email = "brokenmopflag@gmail.com" }]
 requires-python = ">=3.12"
 dependencies = [
-    "faster-whisper>=1.2.1",
-    "pytubefix>=11.4.0",
-    "av>=11,<19",
-    "langchain-core>=1.9.5",
-    "langchain[openai]>=1.7.0",
-    "numpy>=2.5.5",
+  "faster-whisper>=1.2.1",
+  "pytubefix>=11.4.0",
+  "av>=11,<19",
+  "langchain-core>=1.9.5",
+  "langchain[openai]>=1.7.0",
 ]
 
 # [project.scripts]
