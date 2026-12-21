@@ -16,7 +16,6 @@ from SETTINGS import SYSTEM_PROMPT
 AUDIO_FILE = "audio.mp3"
 MAX_TITLE_WORDS = 7
 
-
 def parse_args():
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser(
@@ -25,6 +24,18 @@ def parse_args():
     parser.add_argument(
         "url",
             help="YouTube video URL (required)",
+    )
+    parser.add_argument(
+        "--keep",
+        action="store_true",
+        default=False,
+        help="Keep youtube audio files created",
+    )
+    parser.add_argument(
+        "--title",
+        type=str,
+        default=None,
+        help="Custom title entering of the new video"
     )
     parser.add_argument(
         "--playlist",
@@ -120,22 +131,32 @@ def video_download(url) -> str:
     return client.title
 
 
-def summary_playlist(playlist_video_url: str):
+
+
+def summary_playlist(playlist_video_url: str, is_keep: bool = False):
     playlist = Playlist(playlist_video_url)
     os.makedirs("Summaries", exist_ok=True)
     for video in playlist.videos:
         try:
-            summary_video(video.watch_url, title=video.title)
+            summary_video(video.watch_url, is_keep=is_keep, title=video.title)
         except Exception as e:
             print(f"Skipping {video.watch_url}: {e}")
 
 
+def summary_video(single_video_url: str, is_keep: bool, title: str | None = None):
+    os.makedirs("Summaries", exist_ok=True)
 
-def summary_video(single_video_url: str, title: str | None = None):
-
-    # Data gathering
-    downloaded_title = video_download(single_video_url)
-    video_title = sanitize_title(title or downloaded_title)
+    if is_keep:
+        if not title:
+            print("error: --keep requires --title (no YouTube lookup is performed)")
+            os._exit(1)
+        print("Skipping download; using kept audio.mp3")
+        video_title = sanitize_title(title)
+        source_title = title
+    else:
+        downloaded_title = video_download(single_video_url)
+        video_title = sanitize_title(title or downloaded_title)
+        source_title = title or downloaded_title
 
     model = WhisperModel("small", device="cpu", compute_type="int8")
 
@@ -144,15 +165,25 @@ def summary_video(single_video_url: str, title: str | None = None):
     whole_segment = " ".join(seg.text for seg in segments)
 
     ai_resp = brain(whole_segment)
+
+    header = []
+    if single_video_url:
+        header.append(f"URL: {single_video_url}")
+    header.append(f"Title: {source_title}")
+    body = "\n".join(header) + "\n\n" + ai_resp
+
     with open(f"Summaries/{video_title}.md", "w") as f:
-        f.write(ai_resp)
+        f.write(body)
+
+    if not is_keep:
+        os.remove(AUDIO_FILE)
 
 def main():
     args = parse_args()
     if args.playlist:
-        summary_playlist(args.url)
+        summary_playlist(args.url, args.keep)
     else:
-        summary_video(args.url)
+        summary_video(args.url, is_keep=args.keep, title=args.title)
 
 if __name__ == "__main__":
     main()
