@@ -4,14 +4,10 @@ import re
 from urllib.parse import parse_qs, urlparse
 
 from faster_whisper import WhisperModel
-from langchain.agents import create_agent
-from langchain_core.messages import HumanMessage
-from langchain_openai import ChatOpenAI
-from pytubefix import Playlist
 from pytubefix import YouTube as yt
 from pytubefix.cli import on_progress
 
-from SETTINGS import SYSTEM_PROMPT
+from agent import Agent
 
 AUDIO_FILE = "audio.mp3"
 MAX_TITLE_WORDS = 7
@@ -38,12 +34,6 @@ def parse_args():
         help="Custom title entering of the new video"
     )
     parser.add_argument(
-        "--playlist",
-        type=bool,
-        default=False,
-        help="Is the url a playlist"
-    )
-    parser.add_argument(
         "--model",
         default="small",
         help="Whisper model size (default: small)",
@@ -55,21 +45,6 @@ def parse_args():
         help=f"Maximum words in video title (default: {MAX_TITLE_WORDS})",
     )
     return parser.parse_args()
-
-
-def brain(prompt):
-    # Var init
-    model_name = os.getenv("MODEL")
-    endpoint = os.getenv("ENDPOINT")
-    api_key = os.getenv("OMNIROUTE_API_KEY")
-
-    # Client loading
-    llm = ChatOpenAI(model=model_name, base_url=endpoint, api_key=api_key)
-    agent = create_agent(model=llm, system_prompt=SYSTEM_PROMPT)
-    resp = agent.invoke({"messages": [HumanMessage(content=prompt)]})
-    messages = resp.get("messages", []) if isinstance(resp, dict) else getattr(resp, "messages", [])
-    ai_msg = messages[-1] if messages else None
-    return ai_msg.content if ai_msg and hasattr(ai_msg, "content") else str(resp)
 
 
 def sanitize_title(title: str, max_words: int = MAX_TITLE_WORDS) -> str:
@@ -90,8 +65,8 @@ def extract_video_id(url: str) -> str:
     host = parsed.netloc.lower()
     path = parsed.path.lstrip("/")
 
-    if host.endswith("youtu.be"):
-        return path[:11] or _video_id_from_query(parsed)
+    if host.endswith("youtu.be") and path:
+        return path[:11]
 
     if "youtube.com" in host:
         vid = parse_qs(parsed.query).get("v", [None])[0]
@@ -101,23 +76,11 @@ def extract_video_id(url: str) -> str:
             if re.fullmatch(r"[0-9A-Za-z_-]{11}", seg):
                 return seg
 
-    vid = _video_id_from_query(parsed)
-    if vid:
-        return vid
-
     match = re.search(r"([0-9A-Za-z_-]{11})", url)
     if match:
         return match.group(1)
 
     raise ValueError(f"could not extract video id from {url!r}")
-
-
-def _video_id_from_query(parsed) -> str | None:
-    for key in ("v", "video_id"):
-        vals = parse_qs(parsed.query).get(key)
-        if vals:
-            return vals[0][:11]
-    return None
 
 
 def video_download(url) -> str:
@@ -129,18 +92,6 @@ def video_download(url) -> str:
     streams.download(filename=AUDIO_FILE)
 
     return client.title
-
-
-
-
-def summary_playlist(playlist_video_url: str, is_keep: bool = False):
-    playlist = Playlist(playlist_video_url)
-    os.makedirs("Summaries", exist_ok=True)
-    for video in playlist.videos:
-        try:
-            summary_video(video.watch_url, is_keep=is_keep, title=video.title)
-        except Exception as e:
-            print(f"Skipping {video.watch_url}: {e}")
 
 
 def summary_video(single_video_url: str, is_keep: bool, title: str | None = None):
@@ -164,7 +115,7 @@ def summary_video(single_video_url: str, is_keep: bool, title: str | None = None
     segments, _ = model.transcribe(AUDIO_FILE, beam_size=5)
     whole_segment = " ".join(seg.text for seg in segments)
 
-    ai_resp = brain(whole_segment)
+    ai_resp = Agent().think(whole_segment)
 
     header = []
     if single_video_url:
@@ -180,10 +131,7 @@ def summary_video(single_video_url: str, is_keep: bool, title: str | None = None
 
 def main():
     args = parse_args()
-    if args.playlist:
-        summary_playlist(args.url, args.keep)
-    else:
-        summary_video(args.url, is_keep=args.keep, title=args.title)
+    summary_video(args.url, is_keep=args.keep, title=args.title)
 
 if __name__ == "__main__":
     main()

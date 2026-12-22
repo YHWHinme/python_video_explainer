@@ -13,3 +13,6 @@ wheels/
 /Summaries
 /models
 *.mp3
+
+# Secrets
+*.env

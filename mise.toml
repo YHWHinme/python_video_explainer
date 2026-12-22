@@ -1,3 +1,5 @@
+[tasks.lint]
+run = "ruff check"
 [tasks.go]
 description = "Run the python program"
 run = "uv run main.py $(wl-paste)"
@@ -6,6 +8,9 @@ run = "uv run main.py $(wl-paste)"
 SOUNDFILE_PATH = "audio.mp3"
 ENDPOINT = "http://localhost:20128/v1"
 MODEL = "openrouter/liquid/lfm-3-1.7b:free"
+_.file = ".env"
 
 [tools]
 herdr = "latest"
+"npm:fallow" = "latest"
+ruff = "latest"
