@@ -95,39 +95,35 @@ def video_download(url) -> str:
 
 
 def summary_video(single_video_url: str, is_keep: bool, title: str | None = None):
-    os.makedirs("Summaries", exist_ok=True)
-
     if is_keep:
         if not title:
             print("error: --keep requires --title (no YouTube lookup is performed)")
             os._exit(1)
         print("Skipping download; using kept audio.mp3")
         video_title = sanitize_title(title)
-        source_title = title
     else:
         downloaded_title = video_download(single_video_url)
         video_title = sanitize_title(title or downloaded_title)
-        source_title = title or downloaded_title
 
-    model = WhisperModel("small", device="cpu", compute_type="int8")
+    model = WhisperModel("medium", device="cpu", compute_type="int8")
 
     # Putting it to work
     segments, _ = model.transcribe(AUDIO_FILE, beam_size=5)
     whole_segment = " ".join(seg.text for seg in segments)
 
-    ai_resp = Agent().think(whole_segment)
+    agent = Agent()
+    ai_resp = agent.think(whole_segment, title=video_title)
 
-    header = []
-    if single_video_url:
-        header.append(f"URL: {single_video_url}")
-    header.append(f"Title: {source_title}")
-    body = "\n".join(header) + "\n\n" + ai_resp
+    # The video URL is the first line of the body so the note is self-identifying.
+    body = f"{single_video_url}\n\n{ai_resp}"
 
-    with open(f"Summaries/{video_title}.md", "w") as f:
-        f.write(body)
+    # Edit the existing manually-created note (matched by cleaned title) instead
+    # of creating a duplicate. Falls back to create only when none exists.
+    agent.upsert_note_by_title(video_title, body)
 
     if not is_keep:
         os.remove(AUDIO_FILE)
+
 
 def main():
     args = parse_args()

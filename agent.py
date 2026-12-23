@@ -157,7 +157,7 @@ class Agent:
         self.tools = [
             hjarni_me,
             hjarni_search,
-            hjarni_notes_create,
+            # hjarni_notes_create, So the agent won't create, only we will
             hjarni_notes_update,
         ]
         self.agent = create_agent(
@@ -178,11 +178,15 @@ class Agent:
             )
 
     # -- public API --------------------------------------------------------
-    def think(self, prompt: str) -> str:
-        """Run the LLM over ``prompt`` and store the response in hjarni.
+    def think(self, prompt: str, title: str | None = None) -> str:
+        """Run the LLM over ``prompt`` and return the response text.
 
-        Returns the response text.
+        The ``title`` (cleaned video title) is prepended to the prompt so the
+        LLM knows which video/note it is summarizing and won't target the
+        wrong note.
         """
+        if title:
+            prompt = f"Video title: {title}\n\nTranscript:\n{prompt}"
         resp = self.agent.invoke({"messages": [HumanMessage(content=prompt)]})
         messages = (
             resp.get("messages", []) if isinstance(resp, dict) else getattr(resp, "messages", [])
@@ -190,9 +194,6 @@ class Agent:
         ai_msg = messages[-1] if messages else None
         text = (
             ai_msg.content if ai_msg and hasattr(ai_msg, "content") else str(resp)
-        )
-        self.mcp.call_tool(
-            "notes-create", {"title": "video_explain summary", "body": text}
         )
         return text
 
@@ -202,3 +203,42 @@ class Agent:
 
     def search_hjarni(self, query: str) -> Any:
         return self.mcp.call_tool("search", {"query": query})
+
+    @staticmethod
+    def _normalize_search_results(result: Any) -> list[dict[str, Any]]:
+        if result is None:
+            return []
+        if isinstance(result, list):
+            return [r for r in result if isinstance(r, dict)]
+        if isinstance(result, dict):
+            for key in ("results", "notes", "data", "items"):
+                val = result.get(key)
+                if isinstance(val, list):
+                    return [r for r in val if isinstance(r, dict)]
+            return [result] if result.get("id") or result.get("title") else []
+        return []
+
+    def upsert_note_by_title(self, title: str, body: str) -> Any:
+        """Update an existing hjarni note by title; create only if absent.
+
+        Searches hjarni for a note whose title matches ``title`` (case-insensitive)
+        and updates it in place. Falls back to create only when no matching note
+        exists, so a run never silently loses the summary.
+        """
+        result = self.mcp.call_tool("search", {"query": title, "search_scope": "all"})
+        notes = self._normalize_search_results(result)
+        target = title.strip().lower()
+        note_id = None
+        for note in notes:
+            if not isinstance(note, dict):
+                continue
+            note_title = str(note.get("title") or note.get("name") or "")
+            if note_title.strip().lower() == target:
+                note_id = str(note.get("id") or note.get("note_id") or "")
+                break
+        if note_id:
+            return self.mcp.call_tool(
+                "notes-update", {"id": note_id, "body": body}
+            )
+        return self.mcp.call_tool("notes-create", {"title": title, "body": body})
+
